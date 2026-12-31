@@ -9,7 +9,8 @@ const app = express();
 app.use(cors({
     origin: [
         "http://localhost:5173",
-        "https://jwt-student-app-nine.vercel.app"
+        "https://jwt-student-app-nine.vercel.app",
+        "https://msg-nu-ten.vercel.app"
     ]
 }));
 app.use(express.json());
