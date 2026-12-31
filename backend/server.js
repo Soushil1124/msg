@@ -2,82 +2,91 @@ const express = require("express");
 const cors = require("cors");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
-require("dotenv").config();
+const dotenv = require("dotenv");
+const rateLimit = require("express-rate-limit");
+const helmet = require("helmet");
+
+dotenv.config();
 
 const app = express();
 
-// Middleware
+app.use(helmet());
+
 app.use(cors({
-origin: [
-"http://localhost:5173",
-"https://jwt-student-app-nine.vercel.app",
-"https://msg-nu-ten.vercel.app"
-],
-methods: ["GET", "POST", "DELETE", "OPTIONS"],
-allowedHeaders: ["Content-Type", "Authorization"]
+    origin: [
+        "http://localhost:5173",
+        "https://jwt-student-app-nine.vercel.app",
+        "https://msg-nu-ten.vercel.app"
+    ]
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 
-// Check environment variables
-if (!process.env.JWT_SECRET) {
-console.error("ERROR: JWT_SECRET is missing in environment variables.");
-process.exit(1);
-}
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: {
+        message: "Too many login attempts. Please try again later."
+    }
+});
 
-// Demo user store
+// Demo data
 let users = [];
+let students = [];
 
-let students = [
-{ id: 1, name: "Ravi", course: "Java Full Stack" },
-{ id: 2, name: "Kiran", course: "ReactJS" },
-{ id: 3, name: "Suresh", course: "Angular" }
-];
-
-// Initialize admin user
 async function initializeUser() {
+    const hashedPassword = await bcrypt.hash("admin123", 10);
 
-const hashedPassword = await bcrypt.hash("admin123", 10);
-
-users.push({
-    id: 1,
-    username: "admin",
-    password: hashedPassword
-});
-
+    users.push({
+        id: 1,
+        username: "admin",
+        password: hashedPassword,
+        role: "admin"
+    });
 }
 
-// Health check route
-app.get("/", (req, res) => {
+// Authentication
+function verifyToken(req, res, next) {
 
-res.status(200).send(
-    "JWT Student Backend is Running Successfully!"
-);
+    const authHeader = req.headers.authorization;
 
-});
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({
+            message: "Authentication required"
+        });
+    }
 
-app.get("/health", (req, res) => {
+    const token = authHeader.split(" ")[1];
 
-res.status(200).json({
-    status: "OK",
-    message: "Backend is working successfully"
-});
+    try {
 
-});
+        const decoded = jwt.verify(
+            token,
+            process.env.JWT_SECRET
+        );
 
-// POST /api/login
-app.post("/api/login", async (req, res) => {
+        req.user = decoded;
 
-try {
+        next();
+
+    } catch (error) {
+
+        return res.status(403).json({
+            message: "Invalid or expired token"
+        });
+
+    }
+}
+
+// Login
+app.post("/api/login", loginLimiter, async (req, res) => {
 
     const { username, password } = req.body;
 
     if (!username || !password) {
-
         return res.status(400).json({
             message: "Username and password are required"
         });
-
     }
 
     const user = users.find(
@@ -85,11 +94,9 @@ try {
     );
 
     if (!user) {
-
         return res.status(401).json({
             message: "Invalid username or password"
         });
-
     }
 
     const validPassword = await bcrypt.compare(
@@ -98,17 +105,16 @@ try {
     );
 
     if (!validPassword) {
-
         return res.status(401).json({
             message: "Invalid username or password"
         });
-
     }
 
     const token = jwt.sign(
         {
             id: user.id,
-            username: user.username
+            username: user.username,
+            role: user.role
         },
         process.env.JWT_SECRET,
         {
@@ -116,186 +122,205 @@ try {
         }
     );
 
-    res.status(200).json({
-
+    res.json({
         message: "Login successful",
-        token: token,
-        username: user.username
-
+        token,
+        username: user.username,
+        role: user.role
     });
-
-} catch (error) {
-
-    console.error("Login error:", error);
-
-    res.status(500).json({
-        message: "Internal server error during login"
-    });
-
-}
 
 });
 
-// JWT Authentication Middleware
-function verifyToken(req, res, next) {
-
-const authHeader = req.headers.authorization;
-
-if (!authHeader || !authHeader.startsWith("Bearer ")) {
-
-    return res.status(401).json({
-        message: "Access denied. Token missing."
-    });
-
-}
-
-const token = authHeader.split(" ")[1];
-
-try {
-
-    const decoded = jwt.verify(
-        token,
-        process.env.JWT_SECRET
-    );
-
-    req.user = decoded;
-
-    next();
-
-} catch (error) {
-
-    return res.status(403).json({
-        message: "Invalid or expired token"
-    });
-
-}
-
-}
-
-// GET /api/students
+// Get all students
 app.get("/api/students", verifyToken, (req, res) => {
 
-res.status(200).json({
-
-    message: "Students retrieved successfully",
-    user: req.user.username,
-    students: students
-
-});
+    res.json({
+        message: "Students retrieved successfully",
+        students
+    });
 
 });
 
-// POST /api/students
+// Add student
 app.post("/api/students", verifyToken, (req, res) => {
 
-const { name, course } = req.body;
+    const { name, course } = req.body;
 
-if (
-    typeof name !== "string" ||
-    typeof course !== "string" ||
-    !name.trim() ||
-    !course.trim()
-) {
+    if (!name?.trim() || !course?.trim()) {
+        return res.status(400).json({
+            message: "Name and course are required"
+        });
+    }
 
-    return res.status(400).json({
-        message: "Valid student name and course are required"
+    const duplicate = students.some(student =>
+        student.name.toLowerCase() === name.trim().toLowerCase() &&
+        student.course.toLowerCase() === course.trim().toLowerCase()
+    );
+
+    if (duplicate) {
+        return res.status(409).json({
+            message: "Student already exists"
+        });
+    }
+
+    const newStudent = {
+        id: Date.now(),
+        name: name.trim(),
+        course: course.trim(),
+        createdAt: new Date().toISOString()
+    };
+
+    students.push(newStudent);
+
+    res.status(201).json({
+        message: "Student added successfully",
+        student: newStudent
     });
-
-}
-
-// Check duplicate student
-const duplicate = students.some(student =>
-
-    student.name.trim().toLowerCase() === name.trim().toLowerCase() &&
-
-    student.course.trim().toLowerCase() === course.trim().toLowerCase()
-
-);
-
-if (duplicate) {
-
-    return res.status(409).json({
-
-        message: "Student with the same name and course already exists!"
-
-    });
-
-}
-
-// Create new student
-const newStudent = {
-
-    id: Date.now(),
-    name: name.trim(),
-    course: course.trim()
-
-};
-
-students.push(newStudent);
-
-res.status(201).json({
-
-    message: "Student added successfully",
-    student: newStudent
 
 });
 
+// Update student
+app.put("/api/students/:id", verifyToken, (req, res) => {
+
+    const id = Number(req.params.id);
+
+    const { name, course } = req.body;
+
+    if (!name?.trim() || !course?.trim()) {
+        return res.status(400).json({
+            message: "Name and course are required"
+        });
+    }
+
+    const student = students.find(s => s.id === id);
+
+    if (!student) {
+        return res.status(404).json({
+            message: "Student not found"
+        });
+    }
+
+    const duplicate = students.some(s =>
+        s.id !== id &&
+        s.name.toLowerCase() === name.trim().toLowerCase() &&
+        s.course.toLowerCase() === course.trim().toLowerCase()
+    );
+
+    if (duplicate) {
+        return res.status(409).json({
+            message: "Another student with these details already exists"
+        });
+    }
+
+    student.name = name.trim();
+    student.course = course.trim();
+
+    res.json({
+        message: "Student updated successfully",
+        student
+    });
+
 });
 
-// DELETE /api/students/:id
+// Delete student
 app.delete("/api/students/:id", verifyToken, (req, res) => {
 
-const id = Number(req.params.id);
+    const id = Number(req.params.id);
 
-const initialLength = students.length;
+    const exists = students.some(s => s.id === id);
 
-students = students.filter(
-    student => student.id !== id
-);
+    if (!exists) {
+        return res.status(404).json({
+            message: "Student not found"
+        });
+    }
 
-if (students.length === initialLength) {
+    students = students.filter(s => s.id !== id);
 
-    return res.status(404).json({
-        message: "Student not found"
+    res.json({
+        message: "Student deleted successfully"
     });
 
-}
+});
 
-res.status(200).json({
+// Bulk upload
+app.post("/api/students/bulk", verifyToken, (req, res) => {
 
-    message: "Student deleted successfully"
+    const { students: uploadedStudents } = req.body;
+
+    if (!Array.isArray(uploadedStudents) || uploadedStudents.length === 0) {
+        return res.status(400).json({
+            message: "No student records provided"
+        });
+    }
+
+    let added = 0;
+    let skipped = 0;
+
+    uploadedStudents.forEach(item => {
+
+        const name = String(item.name || "").trim();
+        const course = String(item.course || "").trim();
+
+        if (!name || !course) {
+            skipped++;
+            return;
+        }
+
+        const duplicate = students.some(s =>
+            s.name.toLowerCase() === name.toLowerCase() &&
+            s.course.toLowerCase() === course.toLowerCase()
+        );
+
+        if (duplicate) {
+            skipped++;
+            return;
+        }
+
+        students.push({
+            id: Date.now() + added,
+            name,
+            course,
+            createdAt: new Date().toISOString()
+        });
+
+        added++;
+
+    });
+
+    res.json({
+        message: "Bulk upload completed",
+        added,
+        skipped
+    });
 
 });
 
+// Dashboard statistics
+app.get("/api/dashboard", verifyToken, (req, res) => {
+
+    const courseCounts = {};
+
+    students.forEach(student => {
+        courseCounts[student.course] =
+            (courseCounts[student.course] || 0) + 1;
+    });
+
+    res.json({
+        totalStudents: students.length,
+        totalCourses: Object.keys(courseCounts).length,
+        courseCounts
+    });
+
 });
 
-// Handle unknown routes
-app.use((req, res) => {
-
-res.status(404).json({
-    message: "API route not found"
-});
-
-});
-
-// Start server
+// Server
 const PORT = process.env.PORT || 5000;
 
-initializeUser()
-.then(() => {
+initializeUser().then(() => {
 
-    app.listen(PORT, "0.0.0.0", () => {
-
+    app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);
-        console.log("Admin username: admin");
-        console.log("JWT authentication enabled");
-
     });
-
-})
-.catch(error => {
-
-    console.error("Server initialization failed:", error);
-    process.exit(1);
 
 });
