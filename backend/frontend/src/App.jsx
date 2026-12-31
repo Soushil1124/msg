@@ -20,7 +20,8 @@ import {
     Upload,
     GraduationCap,
     TrendingUp,
-    Bell
+    Bell,
+    ShieldCheck
 } from "lucide-react";
 
 import "./App.css";
@@ -30,7 +31,10 @@ const API = `${import.meta.env.VITE_API_URL?.replace(/\/$/, "")}/api`;
 function App() {
 
     const [token, setToken] = useState(localStorage.getItem("token"));
-    const [username, setUsername] = useState(localStorage.getItem("username") || "Admin");
+
+    const [username, setUsername] = useState(
+        localStorage.getItem("username") || "Admin"
+    );
 
     const [students, setStudents] = useState([]);
 
@@ -52,9 +56,12 @@ function App() {
     const [sidebarOpen, setSidebarOpen] = useState(true);
 
     const [notification, setNotification] = useState(null);
+
     const [deleteId, setDeleteId] = useState(null);
 
     const [loading, setLoading] = useState(false);
+
+    const [loginLoading, setLoginLoading] = useState(false);
 
     const [loginData, setLoginData] = useState({
         username: "",
@@ -67,9 +74,13 @@ function App() {
 
     const [selectedFile, setSelectedFile] = useState(null);
 
+    // Custom notification
     const showAlert = (message, type = "success") => {
 
-        setNotification({ message, type });
+        setNotification({
+            message,
+            type
+        });
 
         setTimeout(() => {
             setNotification(null);
@@ -86,7 +97,7 @@ function App() {
 
     }, [darkMode]);
 
-    // API configuration
+    // Authentication configuration
     const authConfig = {
         headers: {
             Authorization: `Bearer ${token}`
@@ -111,14 +122,19 @@ function App() {
 
         } catch (error) {
 
-            if (error.response?.status === 401 ||
-                error.response?.status === 403) {
+            if (
+                error.response?.status === 401 ||
+                error.response?.status === 403
+            ) {
 
                 logout();
 
             } else {
 
-                showAlert("Unable to load student records", "error");
+                showAlert(
+                    "Unable to load student records",
+                    "error"
+                );
 
             }
 
@@ -130,6 +146,7 @@ function App() {
 
     };
 
+    // Load students after login
     useEffect(() => {
 
         if (token) {
@@ -145,25 +162,40 @@ function App() {
 
         try {
 
+            setLoginLoading(true);
+
             const response = await axios.post(
                 `${API}/login`,
                 loginData
             );
 
-            localStorage.setItem("token", response.data.token);
-            localStorage.setItem("username", response.data.username);
+            localStorage.setItem(
+                "token",
+                response.data.token
+            );
+
+            localStorage.setItem(
+                "username",
+                response.data.username
+            );
 
             setToken(response.data.token);
+
             setUsername(response.data.username);
 
-            showAlert("Welcome back!");
+            showAlert("Welcome to StudentHub!");
 
         } catch (error) {
 
             showAlert(
-                error.response?.data?.message || "Login failed",
+                error.response?.data?.message ||
+                "Invalid username or password",
                 "error"
             );
+
+        } finally {
+
+            setLoginLoading(false);
 
         }
 
@@ -173,37 +205,51 @@ function App() {
     const logout = () => {
 
         localStorage.removeItem("token");
+
         localStorage.removeItem("username");
 
         setToken(null);
+
         setStudents([]);
 
-        setLoginData({
-            username: "",
-            password: ""
-        });
+        setName("");
+
+        setCourse("");
+
+        setEditingId(null);
+
+        setActiveTab("Dashboard");
 
         showAlert("Logged out successfully");
 
     };
 
-    // Add / Update student
+    // Add or update student
     const saveStudent = async (e) => {
 
         e.preventDefault();
 
         if (!name.trim() || !course.trim()) {
-            showAlert("Please fill in all fields", "error");
+
+            showAlert(
+                "Please fill in all fields",
+                "error"
+            );
+
             return;
+
         }
 
         try {
 
-            if (editingId) {
+            if (editingId !== null) {
 
                 await axios.put(
                     `${API}/students/${editingId}`,
-                    { name, course },
+                    {
+                        name: name.trim(),
+                        course: course.trim()
+                    },
                     authConfig
                 );
 
@@ -213,7 +259,10 @@ function App() {
 
                 await axios.post(
                     `${API}/students`,
-                    { name, course },
+                    {
+                        name: name.trim(),
+                        course: course.trim()
+                    },
                     authConfig
                 );
 
@@ -222,7 +271,9 @@ function App() {
             }
 
             setName("");
+
             setCourse("");
+
             setEditingId(null);
 
             fetchStudents();
@@ -230,7 +281,8 @@ function App() {
         } catch (error) {
 
             showAlert(
-                error.response?.data?.message || "Operation failed",
+                error.response?.data?.message ||
+                "Unable to save student",
                 "error"
             );
 
@@ -244,6 +296,7 @@ function App() {
         setEditingId(student.id);
 
         setName(student.name);
+
         setCourse(student.course);
 
         setActiveTab("Students");
@@ -252,6 +305,17 @@ function App() {
             top: 0,
             behavior: "smooth"
         });
+
+    };
+
+    // Cancel edit
+    const cancelEdit = () => {
+
+        setEditingId(null);
+
+        setName("");
+
+        setCourse("");
 
     };
 
@@ -271,9 +335,13 @@ function App() {
 
             showAlert("Student deleted successfully");
 
-        } catch {
+        } catch (error) {
 
-            showAlert("Unable to delete student", "error");
+            showAlert(
+                error.response?.data?.message ||
+                "Unable to delete student",
+                "error"
+            );
 
         } finally {
 
@@ -283,16 +351,28 @@ function App() {
 
     };
 
-    // CSV Export
+    // Export CSV
     const exportCSV = () => {
 
         if (students.length === 0) {
-            showAlert("No records available to export", "error");
+
+            showAlert(
+                "No records available to export",
+                "error"
+            );
+
             return;
+
         }
 
         const rows = [
-            ["ID", "Student Name", "Course", "Registration Date"],
+            [
+                "ID",
+                "Student Name",
+                "Course",
+                "Registration Date"
+            ],
+
             ...students.map(student => [
                 student.id,
                 student.name,
@@ -309,7 +389,9 @@ function App() {
 
         const blob = new Blob(
             ["\uFEFF" + csv],
-            { type: "text/csv;charset=utf-8;" }
+            {
+                type: "text/csv;charset=utf-8;"
+            }
         );
 
         const url = URL.createObjectURL(blob);
@@ -317,65 +399,90 @@ function App() {
         const link = document.createElement("a");
 
         link.href = url;
+
         link.download = "student_records.csv";
 
         link.click();
 
         URL.revokeObjectURL(url);
 
-        showAlert("CSV downloaded successfully");
+        showAlert("Student records exported successfully");
 
     };
 
-    // CSV Import
+    // Import CSV
     const importCSV = async () => {
 
         if (!selectedFile) {
-            showAlert("Please select a CSV file", "error");
+
+            showAlert(
+                "Please select a CSV file",
+                "error"
+            );
+
             return;
+
         }
 
         try {
 
             const text = await selectedFile.text();
 
-            const lines = text.split(/\r?\n/).filter(Boolean);
+            const lines = text
+                .split(/\r?\n/)
+                .filter(Boolean);
 
             const records = lines.slice(1).map(line => {
 
-                const columns = line.split(",").map(value =>
-                    value.trim().replace(/^"|"$/g, "")
-                );
+                const columns = line
+                    .split(",")
+                    .map(value =>
+                        value.trim().replace(/^"|"$/g, "")
+                    );
 
                 return {
                     name: columns[0],
                     course: columns[1]
                 };
 
-            }).filter(student => student.name && student.course);
+            }).filter(student =>
+                student.name && student.course
+            );
 
-            if (!records.length) {
-                showAlert("No valid student records found", "error");
+            if (records.length === 0) {
+
+                showAlert(
+                    "No valid student records found",
+                    "error"
+                );
+
                 return;
+
             }
 
             const response = await axios.post(
                 `${API}/students/bulk`,
-                { students: records },
+                {
+                    students: records
+                },
                 authConfig
             );
 
             showAlert(
-                `${response.data.added} added, ${response.data.skipped} skipped`
+                `${response.data.added} students added, ${response.data.skipped} skipped`
             );
 
             setSelectedFile(null);
 
             fetchStudents();
 
-        } catch {
+        } catch (error) {
 
-            showAlert("CSV import failed", "error");
+            showAlert(
+                error.response?.data?.message ||
+                "CSV import failed",
+                "error"
+            );
 
         }
 
@@ -384,7 +491,11 @@ function App() {
     // Unique courses
     const courses = useMemo(() => {
 
-        return [...new Set(students.map(s => s.course))];
+        return [
+            ...new Set(
+                students.map(student => student.course)
+            )
+        ];
 
     }, [students]);
 
@@ -394,8 +505,13 @@ function App() {
         return students.filter(student => {
 
             const matchesSearch =
-                student.name.toLowerCase().includes(search.toLowerCase()) ||
-                student.course.toLowerCase().includes(search.toLowerCase());
+                student.name
+                    .toLowerCase()
+                    .includes(search.toLowerCase()) ||
+
+                student.course
+                    .toLowerCase()
+                    .includes(search.toLowerCase());
 
             const matchesCourse =
                 filterCourse === "All" ||
@@ -408,7 +524,9 @@ function App() {
     }, [students, search, filterCourse]);
 
     // Pagination
-    const totalPages = Math.ceil(filteredStudents.length / pageSize);
+    const totalPages = Math.ceil(
+        filteredStudents.length / pageSize
+    );
 
     const displayedStudents = filteredStudents.slice(
         (page - 1) * pageSize,
@@ -416,79 +534,137 @@ function App() {
     );
 
     useEffect(() => {
+
         setPage(1);
+
     }, [search, filterCourse]);
 
-    // Course statistics
+    // Course analytics
     const courseStats = courses.map(courseName => ({
         name: courseName,
-        count: students.filter(s => s.course === courseName).length
+
+        count: students.filter(
+            student => student.course === courseName
+        ).length
+
     }));
 
+    // LOGIN PAGE
     if (!token) {
 
         return (
 
             <div className="login-page">
 
-                <div className="login-card">
+                {/* Creator Image */}
 
-                    <div className="login-logo">
-                        <GraduationCap size={40} />
-                    </div>
+                <div className="creator-section">
 
-                    <h1>StudentHub</h1>
+                    <img
+                        src="/creator-panel.png"
+                        alt="StudentHub Creator"
+                        className="creator-image"
+                    />
 
-                    <p>Secure Student Management System</p>
+                </div>
 
-                    <form onSubmit={handleLogin}>
+                {/* Login Form */}
 
-                        <label>Username</label>
+                <div className="login-section">
 
-                        <input
-                            type="text"
-                            placeholder="Enter username"
-                            value={loginData.username}
-                            onChange={e =>
-                                setLoginData({
-                                    ...loginData,
-                                    username: e.target.value
-                                })
-                            }
-                            required
-                        />
+                    <div className="login-card">
 
-                        <label>Password</label>
+                        <div className="login-logo">
+                            <GraduationCap size={45} />
+                        </div>
 
-                        <input
-                            type="password"
-                            placeholder="Enter password"
-                            value={loginData.password}
-                            onChange={e =>
-                                setLoginData({
-                                    ...loginData,
-                                    password: e.target.value
-                                })
-                            }
-                            required
-                        />
+                        <h1>Welcome Back!</h1>
 
-                        <button className="login-button">
-                            Sign In
-                        </button>
+                        <p>
+                            Sign in to access your student dashboard.
+                        </p>
 
-                    </form>
+                        <form onSubmit={handleLogin}>
 
-                    <div className="demo-login">
-                        Demo: admin / admin123
+                            <label>Username</label>
+
+                            <input
+                                type="text"
+                                placeholder="Enter username"
+                                value={loginData.username}
+                                onChange={e =>
+                                    setLoginData({
+                                        ...loginData,
+                                        username: e.target.value
+                                    })
+                                }
+                                required
+                            />
+
+                            <label>Password</label>
+
+                            <input
+                                type="password"
+                                placeholder="Enter password"
+                                value={loginData.password}
+                                onChange={e =>
+                                    setLoginData({
+                                        ...loginData,
+                                        password: e.target.value
+                                    })
+                                }
+                                required
+                            />
+
+                            <button
+                                type="submit"
+                                className="login-button"
+                                disabled={loginLoading}
+                            >
+
+                                {loginLoading
+                                    ? "Signing in..."
+                                    : "Sign In →"
+                                }
+
+                            </button>
+
+                        </form>
+
+                        <div className="demo-login">
+
+                            <span>Demo Login</span>
+
+                            <div className="demo-details">
+
+                                <span>👤 admin</span>
+
+                                <span>🔒 admin123</span>
+
+                            </div>
+
+                        </div>
+
+                        <div className="secure-login">
+
+                            <ShieldCheck size={18} />
+
+                            Secure JWT Authentication
+
+                        </div>
+
                     </div>
 
                 </div>
 
                 {notification && (
+
                     <div className={`toast ${notification.type}`}>
+
                         {notification.message}
+
                     </div>
+
                 )}
 
             </div>
@@ -497,13 +673,18 @@ function App() {
 
     }
 
+    // DASHBOARD
     return (
 
         <div className="app-layout">
 
-            {/* Sidebar */}
+            {/* SIDEBAR */}
 
-            <aside className={`sidebar ${sidebarOpen ? "" : "collapsed"}`}>
+            <aside
+                className={`sidebar ${
+                    sidebarOpen ? "" : "collapsed"
+                }`}
+            >
 
                 <div className="brand">
 
@@ -515,38 +696,66 @@ function App() {
 
                 <div className="nav-section">
 
-                    <small>MENU</small>
+                    {sidebarOpen && <small>MAIN MENU</small>}
 
                     <button
-                        className={activeTab === "Dashboard" ? "active" : ""}
+                        className={
+                            activeTab === "Dashboard"
+                                ? "active"
+                                : ""
+                        }
                         onClick={() => setActiveTab("Dashboard")}
                     >
+
                         <LayoutDashboard size={19} />
+
                         {sidebarOpen && "Dashboard"}
+
                     </button>
 
                     <button
-                        className={activeTab === "Students" ? "active" : ""}
+                        className={
+                            activeTab === "Students"
+                                ? "active"
+                                : ""
+                        }
                         onClick={() => setActiveTab("Students")}
                     >
+
                         <Users size={19} />
+
                         {sidebarOpen && "Students"}
+
                     </button>
 
                     <button
-                        className={activeTab === "Analytics" ? "active" : ""}
+                        className={
+                            activeTab === "Analytics"
+                                ? "active"
+                                : ""
+                        }
                         onClick={() => setActiveTab("Analytics")}
                     >
+
                         <TrendingUp size={19} />
+
                         {sidebarOpen && "Analytics"}
+
                     </button>
 
                     <button
-                        className={activeTab === "Settings" ? "active" : ""}
+                        className={
+                            activeTab === "Settings"
+                                ? "active"
+                                : ""
+                        }
                         onClick={() => setActiveTab("Settings")}
                     >
+
                         <Settings size={19} />
+
                         {sidebarOpen && "Settings"}
+
                     </button>
 
                 </div>
@@ -554,54 +763,85 @@ function App() {
                 <div className="sidebar-bottom">
 
                     <button onClick={logout}>
+
                         <LogOut size={19} />
+
                         {sidebarOpen && "Logout"}
+
                     </button>
 
                 </div>
 
             </aside>
 
-            {/* Main content */}
+            {/* MAIN CONTENT */}
 
             <main className="main-content">
 
-                {/* Topbar */}
+                {/* TOPBAR */}
 
                 <header className="topbar">
 
                     <button
                         className="icon-button"
-                        onClick={() => setSidebarOpen(!sidebarOpen)}
+                        onClick={() =>
+                            setSidebarOpen(!sidebarOpen)
+                        }
                     >
-                        {sidebarOpen ? <X /> : <Menu />}
+
+                        {sidebarOpen
+                            ? <X size={20} />
+                            : <Menu size={20} />
+                        }
+
                     </button>
 
                     <div className="topbar-title">
+
                         <h2>{activeTab}</h2>
-                        <span>Welcome to your workspace</span>
+
+                        <span>
+                            Welcome to your workspace
+                        </span>
+
                     </div>
 
                     <div className="topbar-actions">
 
                         <button
                             className="icon-button"
-                            onClick={() => setDarkMode(!darkMode)}
+                            onClick={() =>
+                                setDarkMode(!darkMode)
+                            }
                         >
-                            {darkMode ? <Sun /> : <Moon />}
+
+                            {darkMode
+                                ? <Sun size={19} />
+                                : <Moon size={19} />
+                            }
+
                         </button>
 
                         <button className="icon-button">
-                            <Bell />
+
+                            <Bell size={19} />
+
                         </button>
 
                         <div
                             className="profile"
-                            onClick={() => setShowProfile(!showProfile)}
+                            onClick={() =>
+                                setShowProfile(!showProfile)
+                            }
                         >
 
                             <div className="avatar">
-                                {username.charAt(0).toUpperCase()}
+
+                                {username
+                                    .charAt(0)
+                                    .toUpperCase()
+                                }
+
                             </div>
 
                             <span>{username}</span>
@@ -609,11 +849,19 @@ function App() {
                         </div>
 
                         {showProfile && (
+
                             <div className="profile-dropdown">
+
                                 <strong>{username}</strong>
+
                                 <span>Administrator</span>
-                                <button onClick={logout}>Sign out</button>
+
+                                <button onClick={logout}>
+                                    Sign Out
+                                </button>
+
                             </div>
+
                         )}
 
                     </div>
@@ -622,7 +870,7 @@ function App() {
 
                 <div className="page-content">
 
-                    {/* Dashboard */}
+                    {/* DASHBOARD */}
 
                     {activeTab === "Dashboard" && (
 
@@ -631,12 +879,16 @@ function App() {
                             <section className="welcome-banner">
 
                                 <div>
-                                    <h1>Welcome back, {username}! 👋</h1>
+
+                                    <h1>
+                                        Welcome back, {username}! 👋
+                                    </h1>
 
                                     <p>
-                                        Manage your student records and monitor
+                                        Manage student records and monitor
                                         your institution's performance.
                                     </p>
+
                                 </div>
 
                                 <GraduationCap size={90} />
@@ -652,8 +904,11 @@ function App() {
                                     </div>
 
                                     <div>
+
                                         <span>Total Students</span>
+
                                         <h2>{students.length}</h2>
+
                                     </div>
 
                                 </div>
@@ -665,8 +920,11 @@ function App() {
                                     </div>
 
                                     <div>
+
                                         <span>Total Courses</span>
+
                                         <h2>{courses.length}</h2>
+
                                     </div>
 
                                 </div>
@@ -674,12 +932,17 @@ function App() {
                                 <div className="stat-card">
 
                                     <div className="stat-icon green">
-                                        <TrendingUp />
+                                        <ShieldCheck />
                                     </div>
 
                                     <div>
+
                                         <span>System Status</span>
-                                        <h2 className="status-text">Active</h2>
+
+                                        <h2 className="status-text">
+                                            Active
+                                        </h2>
+
                                     </div>
 
                                 </div>
@@ -687,12 +950,15 @@ function App() {
                                 <div className="stat-card">
 
                                     <div className="stat-icon orange">
-                                        <GraduationCap />
+                                        <TrendingUp />
                                     </div>
 
                                     <div>
-                                        <span>Filtered Records</span>
+
+                                        <span>Matching Records</span>
+
                                         <h2>{filteredStudents.length}</h2>
+
                                     </div>
 
                                 </div>
@@ -704,24 +970,38 @@ function App() {
                                 <div className="section-heading">
 
                                     <div>
+
                                         <h2>Recent Students</h2>
-                                        <p>Latest registered student records</p>
+
+                                        <p>
+                                            Latest registered students
+                                        </p>
+
                                     </div>
 
                                     <button
                                         className="primary-button"
-                                        onClick={() => setActiveTab("Students")}
+                                        onClick={() =>
+                                            setActiveTab("Students")
+                                        }
                                     >
+
                                         <Plus size={17} />
+
                                         Manage Students
+
                                     </button>
 
                                 </div>
 
                                 <StudentTable
-                                    students={students.slice(-5).reverse()}
+                                    students={students
+                                        .slice(-5)
+                                        .reverse()
+                                    }
                                     onEdit={editStudent}
                                     onDelete={setDeleteId}
+                                    loading={loading}
                                 />
 
                             </section>
@@ -730,7 +1010,7 @@ function App() {
 
                     )}
 
-                    {/* Students */}
+                    {/* STUDENTS */}
 
                     {activeTab === "Students" && (
 
@@ -739,16 +1019,24 @@ function App() {
                             <div className="page-heading">
 
                                 <div>
+
                                     <h1>Student Management</h1>
-                                    <p>Add, update and manage student records.</p>
+
+                                    <p>
+                                        Add, edit and manage student records.
+                                    </p>
+
                                 </div>
 
                                 <button
                                     className="secondary-button"
                                     onClick={fetchStudents}
                                 >
+
                                     <RefreshCw size={17} />
+
                                     Refresh
+
                                 </button>
 
                             </div>
@@ -756,7 +1044,10 @@ function App() {
                             <section className="content-card">
 
                                 <h2>
-                                    {editingId ? "Edit Student" : "Add New Student"}
+                                    {editingId !== null
+                                        ? "Edit Student"
+                                        : "Add New Student"
+                                    }
                                 </h2>
 
                                 <form
@@ -766,35 +1057,45 @@ function App() {
 
                                     <input
                                         type="text"
-                                        placeholder="Student name"
+                                        placeholder="Enter student name"
                                         value={name}
-                                        onChange={e => setName(e.target.value)}
+                                        onChange={e =>
+                                            setName(e.target.value)
+                                        }
+                                        required
                                     />
 
                                     <input
                                         type="text"
-                                        placeholder="Course"
+                                        placeholder="Enter course"
                                         value={course}
-                                        onChange={e => setCourse(e.target.value)}
+                                        onChange={e =>
+                                            setCourse(e.target.value)
+                                        }
+                                        required
                                     />
 
                                     <button className="primary-button">
+
                                         <Plus size={17} />
-                                        {editingId ? "Update Student" : "Add Student"}
+
+                                        {editingId !== null
+                                            ? "Update Student"
+                                            : "Add Student"
+                                        }
+
                                     </button>
 
-                                    {editingId && (
+                                    {editingId !== null && (
+
                                         <button
                                             type="button"
                                             className="secondary-button"
-                                            onClick={() => {
-                                                setEditingId(null);
-                                                setName("");
-                                                setCourse("");
-                                            }}
+                                            onClick={cancelEdit}
                                         >
                                             Cancel
                                         </button>
+
                                     )}
 
                                 </form>
@@ -806,18 +1107,24 @@ function App() {
                                 <div className="section-heading">
 
                                     <div>
+
                                         <h2>Student Records</h2>
+
                                         <p>
                                             {filteredStudents.length} records found
                                         </p>
+
                                     </div>
 
                                     <button
                                         className="secondary-button"
                                         onClick={exportCSV}
                                     >
+
                                         <Download size={17} />
+
                                         Export CSV
+
                                     </button>
 
                                 </div>
@@ -832,20 +1139,33 @@ function App() {
                                             type="text"
                                             placeholder="Search students..."
                                             value={search}
-                                            onChange={e => setSearch(e.target.value)}
+                                            onChange={e =>
+                                                setSearch(e.target.value)
+                                            }
                                         />
 
                                     </div>
 
                                     <select
                                         value={filterCourse}
-                                        onChange={e => setFilterCourse(e.target.value)}
+                                        onChange={e =>
+                                            setFilterCourse(e.target.value)
+                                        }
                                     >
 
-                                        <option value="All">All Courses</option>
+                                        <option value="All">
+                                            All Courses
+                                        </option>
 
                                         {courses.map(c => (
-                                            <option key={c} value={c}>{c}</option>
+
+                                            <option
+                                                key={c}
+                                                value={c}
+                                            >
+                                                {c}
+                                            </option>
+
                                         ))}
 
                                     </select>
@@ -863,7 +1183,9 @@ function App() {
 
                                     <button
                                         disabled={page <= 1}
-                                        onClick={() => setPage(page - 1)}
+                                        onClick={() =>
+                                            setPage(page - 1)
+                                        }
                                     >
                                         Previous
                                     </button>
@@ -874,7 +1196,9 @@ function App() {
 
                                     <button
                                         disabled={page >= totalPages}
-                                        onClick={() => setPage(page + 1)}
+                                        onClick={() =>
+                                            setPage(page + 1)
+                                        }
                                     >
                                         Next
                                     </button>
@@ -883,13 +1207,15 @@ function App() {
 
                             </section>
 
+                            {/* CSV IMPORT */}
+
                             <section className="content-card">
 
                                 <h2>Bulk Student Import</h2>
 
                                 <p className="muted">
-                                    Upload a CSV file containing student names and courses.
-                                    The first two columns should be Name and Course.
+                                    Upload a CSV file containing student
+                                    names and courses.
                                 </p>
 
                                 <div className="import-row">
@@ -898,7 +1224,9 @@ function App() {
                                         type="file"
                                         accept=".csv"
                                         onChange={e =>
-                                            setSelectedFile(e.target.files[0])
+                                            setSelectedFile(
+                                                e.target.files[0] || null
+                                            )
                                         }
                                     />
 
@@ -906,8 +1234,11 @@ function App() {
                                         className="primary-button"
                                         onClick={importCSV}
                                     >
+
                                         <Upload size={17} />
+
                                         Import CSV
+
                                     </button>
 
                                 </div>
@@ -918,39 +1249,59 @@ function App() {
 
                     )}
 
-                    {/* Analytics */}
+                    {/* ANALYTICS */}
 
                     {activeTab === "Analytics" && (
 
                         <>
 
                             <div className="page-heading">
+
                                 <div>
+
                                     <h1>Analytics Overview</h1>
-                                    <p>Understand your student distribution.</p>
+
+                                    <p>
+                                        Understand student distribution
+                                        across courses.
+                                    </p>
+
                                 </div>
+
                             </div>
 
                             <section className="stats-grid">
 
                                 <div className="stat-card">
+
                                     <div className="stat-icon blue">
                                         <Users />
                                     </div>
+
                                     <div>
+
                                         <span>Total Students</span>
+
                                         <h2>{students.length}</h2>
+
                                     </div>
+
                                 </div>
 
                                 <div className="stat-card">
+
                                     <div className="stat-icon purple">
                                         <BookOpen />
                                     </div>
+
                                     <div>
+
                                         <span>Available Courses</span>
+
                                         <h2>{courses.length}</h2>
+
                                     </div>
+
                                 </div>
 
                             </section>
@@ -970,19 +1321,28 @@ function App() {
                                     courseStats.map(item => {
 
                                         const percentage =
-                                            students.length
-                                                ? item.count / students.length * 100
+                                            students.length > 0
+                                                ? (
+                                                    item.count /
+                                                    students.length
+                                                ) * 100
                                                 : 0;
 
                                         return (
 
-                                            <div className="chart-item" key={item.name}>
+                                            <div
+                                                className="chart-item"
+                                                key={item.name}
+                                            >
 
                                                 <div className="chart-label">
+
                                                     <span>{item.name}</span>
+
                                                     <strong>
                                                         {item.count} students
                                                     </strong>
+
                                                 </div>
 
                                                 <div className="chart-track">
@@ -1010,7 +1370,7 @@ function App() {
 
                     )}
 
-                    {/* Settings */}
+                    {/* SETTINGS */}
 
                     {activeTab === "Settings" && (
 
@@ -1018,20 +1378,34 @@ function App() {
 
                             <h1>Settings</h1>
 
-                            <p>Customize your StudentHub experience.</p>
+                            <p>
+                                Customize your StudentHub experience.
+                            </p>
 
                             <div className="setting-row">
 
                                 <div>
+
                                     <h3>Dark Mode</h3>
-                                    <span>Change dashboard appearance</span>
+
+                                    <span>
+                                        Change dashboard appearance
+                                    </span>
+
                                 </div>
 
                                 <button
                                     className="primary-button"
-                                    onClick={() => setDarkMode(!darkMode)}
+                                    onClick={() =>
+                                        setDarkMode(!darkMode)
+                                    }
                                 >
-                                    {darkMode ? "Enable Light Mode" : "Enable Dark Mode"}
+
+                                    {darkMode
+                                        ? "Enable Light Mode"
+                                        : "Enable Dark Mode"
+                                    }
+
                                 </button>
 
                             </div>
@@ -1039,16 +1413,24 @@ function App() {
                             <div className="setting-row">
 
                                 <div>
+
                                     <h3>Export Records</h3>
-                                    <span>Download all student records</span>
+
+                                    <span>
+                                        Download student records
+                                    </span>
+
                                 </div>
 
                                 <button
                                     className="secondary-button"
                                     onClick={exportCSV}
                                 >
+
                                     <Download size={17} />
+
                                     Export
+
                                 </button>
 
                             </div>
@@ -1056,16 +1438,24 @@ function App() {
                             <div className="setting-row">
 
                                 <div>
+
                                     <h3>Logout</h3>
-                                    <span>End your current session</span>
+
+                                    <span>
+                                        End your current session
+                                    </span>
+
                                 </div>
 
                                 <button
                                     className="danger-button"
                                     onClick={logout}
                                 >
+
                                     <LogOut size={17} />
+
                                     Logout
+
                                 </button>
 
                             </div>
@@ -1075,25 +1465,33 @@ function App() {
                     )}
 
                     <footer className="footer">
-                        © 2026 StudentHub. Secure Student Management System.
+
+                        © 2026 StudentHub.
+                        Secure Student Management System.
+
                     </footer>
 
                 </div>
 
             </main>
 
-            {/* Notifications */}
+            {/* NOTIFICATION */}
 
             {notification && (
 
                 <div className={`toast ${notification.type}`}>
-                    <span>{notification.type === "success" ? "✓" : "!"}</span>
+
+                    <span>
+                        {notification.type === "success" ? "✓" : "!"}
+                    </span>
+
                     {notification.message}
+
                 </div>
 
             )}
 
-            {/* Delete confirmation */}
+            {/* DELETE CONFIRMATION */}
 
             {deleteId !== null && (
 
@@ -1142,15 +1540,33 @@ function App() {
 
 }
 
-// Student table component
-function StudentTable({ students, onEdit, onDelete, loading }) {
+// STUDENT TABLE COMPONENT
+
+function StudentTable({
+    students,
+    onEdit,
+    onDelete,
+    loading
+}) {
 
     if (loading) {
-        return <div className="empty-state">Loading records...</div>;
+
+        return (
+            <div className="empty-state">
+                Loading student records...
+            </div>
+        );
+
     }
 
     if (!students.length) {
-        return <div className="empty-state">No student records found.</div>;
+
+        return (
+            <div className="empty-state">
+                No student records found.
+            </div>
+        );
+
     }
 
     return (
@@ -1162,11 +1578,17 @@ function StudentTable({ students, onEdit, onDelete, loading }) {
                 <thead>
 
                     <tr>
+
                         <th>ID</th>
+
                         <th>Student Name</th>
+
                         <th>Course</th>
+
                         <th>Registration Date</th>
+
                         <th>Actions</th>
+
                     </tr>
 
                 </thead>
@@ -1180,27 +1602,41 @@ function StudentTable({ students, onEdit, onDelete, loading }) {
                             <td>#{student.id}</td>
 
                             <td>
+
                                 <div className="student-cell">
 
                                     <div className="student-avatar">
-                                        {student.name.charAt(0).toUpperCase()}
+
+                                        {student.name
+                                            .charAt(0)
+                                            .toUpperCase()
+                                        }
+
                                     </div>
 
                                     {student.name}
 
                                 </div>
+
                             </td>
 
                             <td>
+
                                 <span className="course-badge">
                                     {student.course}
                                 </span>
+
                             </td>
 
                             <td>
+
                                 {student.createdAt
-                                    ? new Date(student.createdAt).toLocaleDateString()
-                                    : "—"}
+                                    ? new Date(
+                                        student.createdAt
+                                    ).toLocaleDateString()
+                                    : "—"
+                                }
+
                             </td>
 
                             <td>
@@ -1209,18 +1645,26 @@ function StudentTable({ students, onEdit, onDelete, loading }) {
 
                                     <button
                                         className="edit-button"
-                                        onClick={() => onEdit(student)}
+                                        onClick={() =>
+                                            onEdit(student)
+                                        }
                                         title="Edit student"
                                     >
+
                                         <Edit size={17} />
+
                                     </button>
 
                                     <button
                                         className="delete-button"
-                                        onClick={() => onDelete(student.id)}
+                                        onClick={() =>
+                                            onDelete(student.id)
+                                        }
                                         title="Delete student"
                                     >
+
                                         <Trash2 size={17} />
+
                                     </button>
 
                                 </div>
