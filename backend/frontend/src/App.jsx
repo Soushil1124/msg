@@ -1,264 +1,445 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
+
+import {
+    LayoutDashboard,
+    Users,
+    BookOpen,
+    Settings,
+    LogOut,
+    Plus,
+    Search,
+    Edit,
+    Trash2,
+    Download,
+    Moon,
+    Sun,
+    Menu,
+    X,
+    RefreshCw,
+    Upload,
+    GraduationCap,
+    TrendingUp,
+    Bell
+} from "lucide-react";
+
 import "./App.css";
 
 const API = `${import.meta.env.VITE_API_URL?.replace(/\/$/, "")}/api`;
 
 function App() {
-    const [username, setUsername] = useState("");
-    const [password, setPassword] = useState("");
 
-    const [token, setToken] = useState(
-        localStorage.getItem("token") || ""
-    );
+    const [token, setToken] = useState(localStorage.getItem("token"));
+    const [username, setUsername] = useState(localStorage.getItem("username") || "Admin");
 
     const [students, setStudents] = useState([]);
 
     const [name, setName] = useState("");
     const [course, setCourse] = useState("");
 
-    const [search, setSearch] = useState("");
+    const [editingId, setEditingId] = useState(null);
 
-    const [loading, setLoading] = useState(false);
-    const [fetching, setFetching] = useState(false);
-    const [adding, setAdding] = useState(false);
+    const [search, setSearch] = useState("");
+    const [filterCourse, setFilterCourse] = useState("All");
+
+    const [page, setPage] = useState(1);
+    const pageSize = 6;
+
+    const [darkMode, setDarkMode] = useState(
+        localStorage.getItem("darkMode") === "true"
+    );
+
+    const [sidebarOpen, setSidebarOpen] = useState(true);
 
     const [notification, setNotification] = useState(null);
     const [deleteId, setDeleteId] = useState(null);
 
-    const timerRef = useRef(null);
+    const [loading, setLoading] = useState(false);
 
-    // Notification system
+    const [loginData, setLoginData] = useState({
+        username: "",
+        password: ""
+    });
+
+    const [activeTab, setActiveTab] = useState("Dashboard");
+
+    const [showProfile, setShowProfile] = useState(false);
+
+    const [selectedFile, setSelectedFile] = useState(null);
+
     const showAlert = (message, type = "success") => {
-        clearTimeout(timerRef.current);
 
         setNotification({ message, type });
 
-        timerRef.current = setTimeout(() => {
+        setTimeout(() => {
             setNotification(null);
         }, 3500);
+
     };
 
+    // Dark mode
     useEffect(() => {
-        return () => clearTimeout(timerRef.current);
-    }, []);
+
+        document.body.classList.toggle("dark-mode", darkMode);
+
+        localStorage.setItem("darkMode", darkMode);
+
+    }, [darkMode]);
+
+    // API configuration
+    const authConfig = {
+        headers: {
+            Authorization: `Bearer ${token}`
+        }
+    };
 
     // Fetch students
-    const fetchStudents = async (jwt = token) => {
-        if (!jwt) return;
+    const fetchStudents = async () => {
 
-        setFetching(true);
+        if (!token) return;
 
         try {
+
+            setLoading(true);
+
             const response = await axios.get(
                 `${API}/students`,
-                {
-                    headers: {
-                        Authorization: `Bearer ${jwt}`
-                    },
-                    timeout: 30000
-                }
+                authConfig
             );
 
             setStudents(response.data.students || []);
 
         } catch (error) {
 
-            if (
-                error.response?.status === 401 ||
-                error.response?.status === 403
-            ) {
-                localStorage.removeItem("token");
-                setToken("");
-                setStudents([]);
+            if (error.response?.status === 401 ||
+                error.response?.status === 403) {
+
+                logout();
+
+            } else {
+
+                showAlert("Unable to load student records", "error");
+
             }
 
-            showAlert(
-                error.response?.data?.message ||
-                "Unable to load student records.",
-                "error"
-            );
-
         } finally {
-            setFetching(false);
+
+            setLoading(false);
+
         }
+
     };
 
-    // Automatically fetch after login or when an existing token is found
     useEffect(() => {
+
         if (token) {
-            fetchStudents(token);
+            fetchStudents();
         }
+
     }, [token]);
 
     // Login
     const handleLogin = async (e) => {
+
         e.preventDefault();
 
-        setLoading(true);
-
         try {
+
             const response = await axios.post(
                 `${API}/login`,
-                { username, password },
-                { timeout: 30000 }
+                loginData
             );
 
-            const jwt = response.data.token;
+            localStorage.setItem("token", response.data.token);
+            localStorage.setItem("username", response.data.username);
 
-            if (!jwt) {
-                throw new Error("Authentication token not received.");
-            }
+            setToken(response.data.token);
+            setUsername(response.data.username);
 
-            localStorage.setItem("token", jwt);
-            setToken(jwt);
-
-            showAlert("Welcome back! Login successful.");
+            showAlert("Welcome back!");
 
         } catch (error) {
 
             showAlert(
-                error.response?.data?.message ||
-                error.message ||
-                "Login failed. Please try again.",
+                error.response?.data?.message || "Login failed",
                 "error"
             );
 
-        } finally {
-            setLoading(false);
         }
-    };
 
-    // Add student
-    const addStudent = async (e) => {
-        e.preventDefault();
-
-        setAdding(true);
-
-        try {
-            const response = await axios.post(
-                `${API}/students`,
-                {
-                    name: name.trim(),
-                    course: course.trim()
-                },
-                {
-                    headers: {
-                        Authorization: `Bearer ${token}`
-                    }
-                }
-            );
-
-            setStudents(prev => [
-                ...prev,
-                response.data.student
-            ]);
-
-            setName("");
-            setCourse("");
-
-            showAlert("Student added successfully!");
-
-        } catch (error) {
-
-            if (error.response?.status === 409) {
-                showAlert(
-                    "Duplicate student! This student already exists.",
-                    "error"
-                );
-            } else {
-                showAlert(
-                    error.response?.data?.message ||
-                    "Unable to add student.",
-                    "error"
-                );
-            }
-
-        } finally {
-            setAdding(false);
-        }
-    };
-
-    // Delete student
-    const deleteStudent = async () => {
-        if (!deleteId) return;
-
-        const id = deleteId;
-
-        try {
-            await axios.delete(
-                `${API}/students/${id}`,
-                {
-                    headers: {
-                        Authorization: `Bearer ${token}`
-                    }
-                }
-            );
-
-            setStudents(prev =>
-                prev.filter(student => student.id !== id)
-            );
-
-            showAlert("Student deleted successfully!");
-
-        } catch (error) {
-
-            showAlert(
-                error.response?.data?.message ||
-                "Unable to delete student.",
-                "error"
-            );
-
-        } finally {
-            setDeleteId(null);
-        }
     };
 
     // Logout
     const logout = () => {
-        localStorage.removeItem("token");
 
-        setToken("");
+        localStorage.removeItem("token");
+        localStorage.removeItem("username");
+
+        setToken(null);
         setStudents([]);
 
-        setUsername("");
-        setPassword("");
+        setLoginData({
+            username: "",
+            password: ""
+        });
 
-        showAlert("You have been logged out.");
+        showAlert("Logged out successfully");
+
     };
 
-    // Search functionality
-    const filteredStudents = students.filter(student =>
-        `${student.name} ${student.course}`
-            .toLowerCase()
-            .includes(search.toLowerCase())
+    // Add / Update student
+    const saveStudent = async (e) => {
+
+        e.preventDefault();
+
+        if (!name.trim() || !course.trim()) {
+            showAlert("Please fill in all fields", "error");
+            return;
+        }
+
+        try {
+
+            if (editingId) {
+
+                await axios.put(
+                    `${API}/students/${editingId}`,
+                    { name, course },
+                    authConfig
+                );
+
+                showAlert("Student updated successfully");
+
+            } else {
+
+                await axios.post(
+                    `${API}/students`,
+                    { name, course },
+                    authConfig
+                );
+
+                showAlert("Student added successfully");
+
+            }
+
+            setName("");
+            setCourse("");
+            setEditingId(null);
+
+            fetchStudents();
+
+        } catch (error) {
+
+            showAlert(
+                error.response?.data?.message || "Operation failed",
+                "error"
+            );
+
+        }
+
+    };
+
+    // Edit student
+    const editStudent = (student) => {
+
+        setEditingId(student.id);
+
+        setName(student.name);
+        setCourse(student.course);
+
+        setActiveTab("Students");
+
+        window.scrollTo({
+            top: 0,
+            behavior: "smooth"
+        });
+
+    };
+
+    // Delete student
+    const deleteStudent = async () => {
+
+        try {
+
+            await axios.delete(
+                `${API}/students/${deleteId}`,
+                authConfig
+            );
+
+            setStudents(prev =>
+                prev.filter(student => student.id !== deleteId)
+            );
+
+            showAlert("Student deleted successfully");
+
+        } catch {
+
+            showAlert("Unable to delete student", "error");
+
+        } finally {
+
+            setDeleteId(null);
+
+        }
+
+    };
+
+    // CSV Export
+    const exportCSV = () => {
+
+        if (students.length === 0) {
+            showAlert("No records available to export", "error");
+            return;
+        }
+
+        const rows = [
+            ["ID", "Student Name", "Course", "Registration Date"],
+            ...students.map(student => [
+                student.id,
+                student.name,
+                student.course,
+                student.createdAt || ""
+            ])
+        ];
+
+        const csv = rows.map(row =>
+            row.map(value =>
+                `"${String(value).replace(/"/g, '""')}"`
+            ).join(",")
+        ).join("\n");
+
+        const blob = new Blob(
+            ["\uFEFF" + csv],
+            { type: "text/csv;charset=utf-8;" }
+        );
+
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+
+        link.href = url;
+        link.download = "student_records.csv";
+
+        link.click();
+
+        URL.revokeObjectURL(url);
+
+        showAlert("CSV downloaded successfully");
+
+    };
+
+    // CSV Import
+    const importCSV = async () => {
+
+        if (!selectedFile) {
+            showAlert("Please select a CSV file", "error");
+            return;
+        }
+
+        try {
+
+            const text = await selectedFile.text();
+
+            const lines = text.split(/\r?\n/).filter(Boolean);
+
+            const records = lines.slice(1).map(line => {
+
+                const columns = line.split(",").map(value =>
+                    value.trim().replace(/^"|"$/g, "")
+                );
+
+                return {
+                    name: columns[0],
+                    course: columns[1]
+                };
+
+            }).filter(student => student.name && student.course);
+
+            if (!records.length) {
+                showAlert("No valid student records found", "error");
+                return;
+            }
+
+            const response = await axios.post(
+                `${API}/students/bulk`,
+                { students: records },
+                authConfig
+            );
+
+            showAlert(
+                `${response.data.added} added, ${response.data.skipped} skipped`
+            );
+
+            setSelectedFile(null);
+
+            fetchStudents();
+
+        } catch {
+
+            showAlert("CSV import failed", "error");
+
+        }
+
+    };
+
+    // Unique courses
+    const courses = useMemo(() => {
+
+        return [...new Set(students.map(s => s.course))];
+
+    }, [students]);
+
+    // Search and filter
+    const filteredStudents = useMemo(() => {
+
+        return students.filter(student => {
+
+            const matchesSearch =
+                student.name.toLowerCase().includes(search.toLowerCase()) ||
+                student.course.toLowerCase().includes(search.toLowerCase());
+
+            const matchesCourse =
+                filterCourse === "All" ||
+                student.course === filterCourse;
+
+            return matchesSearch && matchesCourse;
+
+        });
+
+    }, [students, search, filterCourse]);
+
+    // Pagination
+    const totalPages = Math.ceil(filteredStudents.length / pageSize);
+
+    const displayedStudents = filteredStudents.slice(
+        (page - 1) * pageSize,
+        page * pageSize
     );
 
-    // Dashboard statistics
-    const totalStudents = students.length;
+    useEffect(() => {
+        setPage(1);
+    }, [search, filterCourse]);
 
-    const totalCourses = new Set(
-        students.map(s => s.course.toLowerCase())
-    ).size;
+    // Course statistics
+    const courseStats = courses.map(courseName => ({
+        name: courseName,
+        count: students.filter(s => s.course === courseName).length
+    }));
 
-    // Login screen
     if (!token) {
+
         return (
+
             <div className="login-page">
 
-                {notification && (
-                    <div className={`toast ${notification.type}`}>
-                        {notification.message}
+                <div className="login-card">
+
+                    <div className="login-logo">
+                        <GraduationCap size={40} />
                     </div>
-                )}
 
-                <div className="login-box">
+                    <h1>StudentHub</h1>
 
-                    <div className="login-logo">🎓</div>
-
-                    <h1>Student Portal</h1>
-
-                    <p>Sign in to manage your student records.</p>
+                    <p>Secure Student Management System</p>
 
                     <form onSubmit={handleLogin}>
 
@@ -267,8 +448,13 @@ function App() {
                         <input
                             type="text"
                             placeholder="Enter username"
-                            value={username}
-                            onChange={e => setUsername(e.target.value)}
+                            value={loginData.username}
+                            onChange={e =>
+                                setLoginData({
+                                    ...loginData,
+                                    username: e.target.value
+                                })
+                            }
                             required
                         />
 
@@ -277,73 +463,99 @@ function App() {
                         <input
                             type="password"
                             placeholder="Enter password"
-                            value={password}
-                            onChange={e => setPassword(e.target.value)}
+                            value={loginData.password}
+                            onChange={e =>
+                                setLoginData({
+                                    ...loginData,
+                                    password: e.target.value
+                                })
+                            }
                             required
                         />
 
-                        <button
-                            className="login-button"
-                            disabled={loading}
-                        >
-                            {loading ? "Authenticating..." : "Sign In →"}
+                        <button className="login-button">
+                            Sign In
                         </button>
 
                     </form>
 
-                    <div className="login-footer">
-                        🔒 Secure JWT Authentication
+                    <div className="demo-login">
+                        Demo: admin / admin123
                     </div>
 
                 </div>
+
+                {notification && (
+                    <div className={`toast ${notification.type}`}>
+                        {notification.message}
+                    </div>
+                )}
+
             </div>
+
         );
+
     }
 
-    // Main dashboard
     return (
-        <div className="dashboard-layout">
+
+        <div className="app-layout">
 
             {/* Sidebar */}
 
-            <aside className="sidebar">
+            <aside className={`sidebar ${sidebarOpen ? "" : "collapsed"}`}>
 
                 <div className="brand">
-                    <div className="brand-icon">S</div>
-                    <h2>Student<span>Hub</span></h2>
+
+                    <GraduationCap size={30} />
+
+                    {sidebarOpen && <span>StudentHub</span>}
+
                 </div>
 
-                <div className="nav-label">MENU</div>
+                <div className="nav-section">
 
-                <nav>
+                    <small>MENU</small>
 
-                    <a href="#overview" className="nav-item active">
-                        <span>▦</span> Dashboard
-                    </a>
+                    <button
+                        className={activeTab === "Dashboard" ? "active" : ""}
+                        onClick={() => setActiveTab("Dashboard")}
+                    >
+                        <LayoutDashboard size={19} />
+                        {sidebarOpen && "Dashboard"}
+                    </button>
 
-                    <a href="#students" className="nav-item">
-                        <span>♙</span> Students
-                    </a>
+                    <button
+                        className={activeTab === "Students" ? "active" : ""}
+                        onClick={() => setActiveTab("Students")}
+                    >
+                        <Users size={19} />
+                        {sidebarOpen && "Students"}
+                    </button>
 
-                    <a href="#add-student" className="nav-item">
-                        <span>＋</span> Add Student
-                    </a>
+                    <button
+                        className={activeTab === "Analytics" ? "active" : ""}
+                        onClick={() => setActiveTab("Analytics")}
+                    >
+                        <TrendingUp size={19} />
+                        {sidebarOpen && "Analytics"}
+                    </button>
 
-                </nav>
+                    <button
+                        className={activeTab === "Settings" ? "active" : ""}
+                        onClick={() => setActiveTab("Settings")}
+                    >
+                        <Settings size={19} />
+                        {sidebarOpen && "Settings"}
+                    </button>
+
+                </div>
 
                 <div className="sidebar-bottom">
 
-                    <div className="secure-card">
-                        <span>🔐</span>
-                        <strong>Secure Session</strong>
-                        <small>JWT Authentication Active</small>
-                    </div>
-
-                    <button
-                        className="sidebar-logout"
-                        onClick={logout}
-                    >
-                        ⇥ Logout
+                    <button onClick={logout}>
+                        <LogOut size={19} />
+                        {sidebarOpen && "Logout"}
                     </button>
 
                 </div>
@@ -354,331 +566,544 @@ function App() {
 
             <main className="main-content">
 
-                {/* Header */}
+                {/* Topbar */}
 
                 <header className="topbar">
 
-                    <div>
-                        <span className="breadcrumb">
-                            Workspace / Dashboard
-                        </span>
-                        <h2>Overview</h2>
+                    <button
+                        className="icon-button"
+                        onClick={() => setSidebarOpen(!sidebarOpen)}
+                    >
+                        {sidebarOpen ? <X /> : <Menu />}
+                    </button>
+
+                    <div className="topbar-title">
+                        <h2>{activeTab}</h2>
+                        <span>Welcome to your workspace</span>
                     </div>
 
-                    <div className="admin-profile">
+                    <div className="topbar-actions">
 
-                        <div className="admin-avatar">
-                            A
+                        <button
+                            className="icon-button"
+                            onClick={() => setDarkMode(!darkMode)}
+                        >
+                            {darkMode ? <Sun /> : <Moon />}
+                        </button>
+
+                        <button className="icon-button">
+                            <Bell />
+                        </button>
+
+                        <div
+                            className="profile"
+                            onClick={() => setShowProfile(!showProfile)}
+                        >
+
+                            <div className="avatar">
+                                {username.charAt(0).toUpperCase()}
+                            </div>
+
+                            <span>{username}</span>
+
                         </div>
 
-                        <div>
-                            <strong>Administrator</strong>
-                            <small>System Admin</small>
-                        </div>
+                        {showProfile && (
+                            <div className="profile-dropdown">
+                                <strong>{username}</strong>
+                                <span>Administrator</span>
+                                <button onClick={logout}>Sign out</button>
+                            </div>
+                        )}
 
                     </div>
 
                 </header>
 
-                {/* Welcome */}
+                <div className="page-content">
 
-                <section className="welcome-section" id="overview">
+                    {/* Dashboard */}
 
-                    <div>
-                        <span className="welcome-tag">
-                            MANAGEMENT PORTAL
-                        </span>
+                    {activeTab === "Dashboard" && (
 
-                        <h1>Welcome to your Dashboard 👋</h1>
+                        <>
 
-                        <p>
-                            Monitor, manage and organize your student
-                            information from one place.
-                        </p>
-                    </div>
+                            <section className="welcome-banner">
 
-                    <div className="welcome-illustration">
-                        🎓
-                    </div>
+                                <div>
+                                    <h1>Welcome back, {username}! 👋</h1>
 
-                </section>
+                                    <p>
+                                        Manage your student records and monitor
+                                        your institution's performance.
+                                    </p>
+                                </div>
 
-                {/* Statistics */}
+                                <GraduationCap size={90} />
 
-                <section className="stats-grid">
+                            </section>
 
-                    <div className="stat-card blue">
+                            <section className="stats-grid">
 
-                        <div className="stat-top">
-                            <span>Total Students</span>
-                            <span className="stat-icon">♙</span>
-                        </div>
+                                <div className="stat-card">
 
-                        <h2>{totalStudents}</h2>
+                                    <div className="stat-icon blue">
+                                        <Users />
+                                    </div>
 
-                        <small>Registered students</small>
+                                    <div>
+                                        <span>Total Students</span>
+                                        <h2>{students.length}</h2>
+                                    </div>
 
-                    </div>
+                                </div>
 
-                    <div className="stat-card purple">
+                                <div className="stat-card">
 
-                        <div className="stat-top">
-                            <span>Available Courses</span>
-                            <span className="stat-icon">▤</span>
-                        </div>
+                                    <div className="stat-icon purple">
+                                        <BookOpen />
+                                    </div>
 
-                        <h2>{totalCourses}</h2>
+                                    <div>
+                                        <span>Total Courses</span>
+                                        <h2>{courses.length}</h2>
+                                    </div>
 
-                        <small>Unique courses</small>
+                                </div>
 
-                    </div>
+                                <div className="stat-card">
 
-                    <div className="stat-card green">
+                                    <div className="stat-icon green">
+                                        <TrendingUp />
+                                    </div>
 
-                        <div className="stat-top">
-                            <span>System Status</span>
-                            <span className="stat-icon">✓</span>
-                        </div>
+                                    <div>
+                                        <span>System Status</span>
+                                        <h2 className="status-text">Active</h2>
+                                    </div>
 
-                        <h2>Active</h2>
+                                </div>
 
-                        <small>Authentication secured</small>
+                                <div className="stat-card">
 
-                    </div>
+                                    <div className="stat-icon orange">
+                                        <GraduationCap />
+                                    </div>
 
-                </section>
+                                    <div>
+                                        <span>Filtered Records</span>
+                                        <h2>{filteredStudents.length}</h2>
+                                    </div>
 
-                {/* Add student */}
+                                </div>
 
-                <section className="content-card" id="add-student">
+                            </section>
 
-                    <div className="section-heading">
+                            <section className="content-card">
 
-                        <div>
-                            <h2>Add New Student</h2>
-                            <p>Enter the details to register a student.</p>
-                        </div>
+                                <div className="section-heading">
 
-                        <span className="section-icon">＋</span>
+                                    <div>
+                                        <h2>Recent Students</h2>
+                                        <p>Latest registered student records</p>
+                                    </div>
 
-                    </div>
+                                    <button
+                                        className="primary-button"
+                                        onClick={() => setActiveTab("Students")}
+                                    >
+                                        <Plus size={17} />
+                                        Manage Students
+                                    </button>
 
-                    <form onSubmit={addStudent} className="student-form">
+                                </div>
 
-                        <div className="form-group">
+                                <StudentTable
+                                    students={students.slice(-5).reverse()}
+                                    onEdit={editStudent}
+                                    onDelete={setDeleteId}
+                                />
+
+                            </section>
+
+                        </>
 
-                            <label>Student Name</label>
+                    )}
 
-                            <input
-                                type="text"
-                                placeholder="Enter student name"
-                                value={name}
-                                onChange={e => setName(e.target.value)}
-                                required
-                            />
+                    {/* Students */}
 
-                        </div>
+                    {activeTab === "Students" && (
+
+                        <>
 
-                        <div className="form-group">
+                            <div className="page-heading">
 
-                            <label>Course Name</label>
+                                <div>
+                                    <h1>Student Management</h1>
+                                    <p>Add, update and manage student records.</p>
+                                </div>
 
-                            <input
-                                type="text"
-                                placeholder="Enter course name"
-                                value={course}
-                                onChange={e => setCourse(e.target.value)}
-                                required
-                            />
+                                <button
+                                    className="secondary-button"
+                                    onClick={fetchStudents}
+                                >
+                                    <RefreshCw size={17} />
+                                    Refresh
+                                </button>
 
-                        </div>
+                            </div>
 
-                        <button
-                            className="add-button"
-                            disabled={adding}
-                        >
-                            {adding ? "Adding..." : "+ Add Student"}
-                        </button>
+                            <section className="content-card">
 
-                    </form>
+                                <h2>
+                                    {editingId ? "Edit Student" : "Add New Student"}
+                                </h2>
 
-                </section>
+                                <form
+                                    className="student-form"
+                                    onSubmit={saveStudent}
+                                >
 
-                {/* Student records */}
+                                    <input
+                                        type="text"
+                                        placeholder="Student name"
+                                        value={name}
+                                        onChange={e => setName(e.target.value)}
+                                    />
 
-                <section className="content-card" id="students">
+                                    <input
+                                        type="text"
+                                        placeholder="Course"
+                                        value={course}
+                                        onChange={e => setCourse(e.target.value)}
+                                    />
+
+                                    <button className="primary-button">
+                                        <Plus size={17} />
+                                        {editingId ? "Update Student" : "Add Student"}
+                                    </button>
 
-                    <div className="records-heading">
+                                    {editingId && (
+                                        <button
+                                            type="button"
+                                            className="secondary-button"
+                                            onClick={() => {
+                                                setEditingId(null);
+                                                setName("");
+                                                setCourse("");
+                                            }}
+                                        >
+                                            Cancel
+                                        </button>
+                                    )}
 
-                        <div>
-                            <h2>Student Records</h2>
-                            <p>View and manage registered students.</p>
-                        </div>
+                                </form>
 
-                        <button
-                            className="refresh-button"
-                            onClick={() => fetchStudents()}
-                            disabled={fetching}
-                        >
-                            ↻ {fetching ? "Loading..." : "Refresh"}
-                        </button>
+                            </section>
 
-                    </div>
+                            <section className="content-card">
 
-                    {/* Search */}
+                                <div className="section-heading">
 
-                    <div className="search-box">
+                                    <div>
+                                        <h2>Student Records</h2>
+                                        <p>
+                                            {filteredStudents.length} records found
+                                        </p>
+                                    </div>
 
-                        <span>⌕</span>
+                                    <button
+                                        className="secondary-button"
+                                        onClick={exportCSV}
+                                    >
+                                        <Download size={17} />
+                                        Export CSV
+                                    </button>
 
-                        <input
-                            type="text"
-                            placeholder="Search by student name or course..."
-                            value={search}
-                            onChange={e => setSearch(e.target.value)}
-                        />
+                                </div>
 
-                    </div>
+                                <div className="filter-row">
 
-                    {/* Table */}
+                                    <div className="search-box">
 
-                    <div className="table-wrapper">
+                                        <Search size={18} />
 
-                        <table>
+                                        <input
+                                            type="text"
+                                            placeholder="Search students..."
+                                            value={search}
+                                            onChange={e => setSearch(e.target.value)}
+                                        />
 
-                            <thead>
-                                <tr>
-                                    <th>STUDENT ID</th>
-                                    <th>STUDENT NAME</th>
-                                    <th>COURSE</th>
-                                    <th>STATUS</th>
-                                    <th>ACTION</th>
-                                </tr>
-                            </thead>
+                                    </div>
 
-                            <tbody>
+                                    <select
+                                        value={filterCourse}
+                                        onChange={e => setFilterCourse(e.target.value)}
+                                    >
 
-                                {fetching ? (
+                                        <option value="All">All Courses</option>
 
-                                    <tr>
-                                        <td colSpan="5" className="empty-state">
-                                            Loading student records...
-                                        </td>
-                                    </tr>
+                                        {courses.map(c => (
+                                            <option key={c} value={c}>{c}</option>
+                                        ))}
 
-                                ) : filteredStudents.length > 0 ? (
+                                    </select>
 
-                                    filteredStudents.map((student, index) => (
+                                </div>
 
-                                        <tr key={student.id}>
+                                <StudentTable
+                                    students={displayedStudents}
+                                    onEdit={editStudent}
+                                    onDelete={setDeleteId}
+                                    loading={loading}
+                                />
 
-                                            <td>
-                                                <span className="student-id">
-                                                    #{student.id}
-                                                </span>
-                                            </td>
+                                <div className="pagination">
 
-                                            <td>
-                                                <div className="student-name">
+                                    <button
+                                        disabled={page <= 1}
+                                        onClick={() => setPage(page - 1)}
+                                    >
+                                        Previous
+                                    </button>
 
-                                                    <div className="student-avatar">
-                                                        {student.name.charAt(0).toUpperCase()}
-                                                    </div>
+                                    <span>
+                                        Page {page} of {Math.max(totalPages, 1)}
+                                    </span>
 
-                                                    <strong>{student.name}</strong>
+                                    <button
+                                        disabled={page >= totalPages}
+                                        onClick={() => setPage(page + 1)}
+                                    >
+                                        Next
+                                    </button>
 
-                                                </div>
-                                            </td>
+                                </div>
 
-                                            <td>
-                                                <span className="course-badge">
-                                                    {student.course}
-                                                </span>
-                                            </td>
+                            </section>
 
-                                            <td>
-                                                <span className="status-badge">
-                                                    ● Active
-                                                </span>
-                                            </td>
+                            <section className="content-card">
 
-                                            <td>
-                                                <button
-                                                    className="delete-button"
-                                                    onClick={() => setDeleteId(student.id)}
-                                                >
-                                                    Delete
-                                                </button>
-                                            </td>
+                                <h2>Bulk Student Import</h2>
 
-                                        </tr>
+                                <p className="muted">
+                                    Upload a CSV file containing student names and courses.
+                                    The first two columns should be Name and Course.
+                                </p>
 
-                                    ))
+                                <div className="import-row">
+
+                                    <input
+                                        type="file"
+                                        accept=".csv"
+                                        onChange={e =>
+                                            setSelectedFile(e.target.files[0])
+                                        }
+                                    />
+
+                                    <button
+                                        className="primary-button"
+                                        onClick={importCSV}
+                                    >
+                                        <Upload size={17} />
+                                        Import CSV
+                                    </button>
+
+                                </div>
+
+                            </section>
+
+                        </>
+
+                    )}
+
+                    {/* Analytics */}
+
+                    {activeTab === "Analytics" && (
+
+                        <>
+
+                            <div className="page-heading">
+                                <div>
+                                    <h1>Analytics Overview</h1>
+                                    <p>Understand your student distribution.</p>
+                                </div>
+                            </div>
+
+                            <section className="stats-grid">
+
+                                <div className="stat-card">
+                                    <div className="stat-icon blue">
+                                        <Users />
+                                    </div>
+                                    <div>
+                                        <span>Total Students</span>
+                                        <h2>{students.length}</h2>
+                                    </div>
+                                </div>
+
+                                <div className="stat-card">
+                                    <div className="stat-icon purple">
+                                        <BookOpen />
+                                    </div>
+                                    <div>
+                                        <span>Available Courses</span>
+                                        <h2>{courses.length}</h2>
+                                    </div>
+                                </div>
+
+                            </section>
+
+                            <section className="content-card">
+
+                                <h2>Course Distribution</h2>
+
+                                {courseStats.length === 0 ? (
+
+                                    <p className="muted">
+                                        No student data available.
+                                    </p>
 
                                 ) : (
 
-                                    <tr>
-                                        <td colSpan="5" className="empty-state">
-                                            No matching student records found.
-                                        </td>
-                                    </tr>
+                                    courseStats.map(item => {
+
+                                        const percentage =
+                                            students.length
+                                                ? item.count / students.length * 100
+                                                : 0;
+
+                                        return (
+
+                                            <div className="chart-item" key={item.name}>
+
+                                                <div className="chart-label">
+                                                    <span>{item.name}</span>
+                                                    <strong>
+                                                        {item.count} students
+                                                    </strong>
+                                                </div>
+
+                                                <div className="chart-track">
+
+                                                    <div
+                                                        className="chart-fill"
+                                                        style={{
+                                                            width: `${percentage}%`
+                                                        }}
+                                                    />
+
+                                                </div>
+
+                                            </div>
+
+                                        );
+
+                                    })
 
                                 )}
 
-                            </tbody>
+                            </section>
 
-                        </table>
+                        </>
 
-                    </div>
+                    )}
 
-                    <div className="table-footer">
-                        Showing {filteredStudents.length} of {totalStudents} students
-                    </div>
+                    {/* Settings */}
 
-                </section>
+                    {activeTab === "Settings" && (
 
-                <footer className="footer">
-                    <p>© 2026 StudentHub. All rights reserved.</p>
-                    <span>Designed for secure student management.</span>
-                </footer>
+                        <section className="content-card settings-card">
+
+                            <h1>Settings</h1>
+
+                            <p>Customize your StudentHub experience.</p>
+
+                            <div className="setting-row">
+
+                                <div>
+                                    <h3>Dark Mode</h3>
+                                    <span>Change dashboard appearance</span>
+                                </div>
+
+                                <button
+                                    className="primary-button"
+                                    onClick={() => setDarkMode(!darkMode)}
+                                >
+                                    {darkMode ? "Enable Light Mode" : "Enable Dark Mode"}
+                                </button>
+
+                            </div>
+
+                            <div className="setting-row">
+
+                                <div>
+                                    <h3>Export Records</h3>
+                                    <span>Download all student records</span>
+                                </div>
+
+                                <button
+                                    className="secondary-button"
+                                    onClick={exportCSV}
+                                >
+                                    <Download size={17} />
+                                    Export
+                                </button>
+
+                            </div>
+
+                            <div className="setting-row">
+
+                                <div>
+                                    <h3>Logout</h3>
+                                    <span>End your current session</span>
+                                </div>
+
+                                <button
+                                    className="danger-button"
+                                    onClick={logout}
+                                >
+                                    <LogOut size={17} />
+                                    Logout
+                                </button>
+
+                            </div>
+
+                        </section>
+
+                    )}
+
+                    <footer className="footer">
+                        © 2026 StudentHub. Secure Student Management System.
+                    </footer>
+
+                </div>
 
             </main>
 
-            {/* Custom notification */}
+            {/* Notifications */}
 
             {notification && (
+
                 <div className={`toast ${notification.type}`}>
-
-                    <div className="toast-symbol">
-                        {notification.type === "success" ? "✓" : "!"}
-                    </div>
-
-                    <div>
-                        <strong>
-                            {notification.type === "success"
-                                ? "Success"
-                                : "Attention"}
-                        </strong>
-
-                        <p>{notification.message}</p>
-                    </div>
-
-                    <button onClick={() => setNotification(null)}>
-                        ×
-                    </button>
-
+                    <span>{notification.type === "success" ? "✓" : "!"}</span>
+                    {notification.message}
                 </div>
+
             )}
 
-            {/* Custom delete confirmation */}
+            {/* Delete confirmation */}
 
-            {deleteId && (
+            {deleteId !== null && (
 
                 <div className="modal-overlay">
 
                     <div className="confirm-modal">
 
-                        <div className="warning-icon">!</div>
+                        <div className="delete-icon">
+                            <Trash2 size={27} />
+                        </div>
 
                         <h2>Delete Student?</h2>
 
@@ -690,17 +1115,17 @@ function App() {
                         <div className="modal-actions">
 
                             <button
-                                className="cancel-button"
+                                className="secondary-button"
                                 onClick={() => setDeleteId(null)}
                             >
                                 Cancel
                             </button>
 
                             <button
-                                className="confirm-delete"
+                                className="danger-button"
                                 onClick={deleteStudent}
                             >
-                                Yes, Delete
+                                Delete
                             </button>
 
                         </div>
@@ -712,7 +1137,108 @@ function App() {
             )}
 
         </div>
+
     );
+
+}
+
+// Student table component
+function StudentTable({ students, onEdit, onDelete, loading }) {
+
+    if (loading) {
+        return <div className="empty-state">Loading records...</div>;
+    }
+
+    if (!students.length) {
+        return <div className="empty-state">No student records found.</div>;
+    }
+
+    return (
+
+        <div className="table-wrapper">
+
+            <table>
+
+                <thead>
+
+                    <tr>
+                        <th>ID</th>
+                        <th>Student Name</th>
+                        <th>Course</th>
+                        <th>Registration Date</th>
+                        <th>Actions</th>
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                    {students.map(student => (
+
+                        <tr key={student.id}>
+
+                            <td>#{student.id}</td>
+
+                            <td>
+                                <div className="student-cell">
+
+                                    <div className="student-avatar">
+                                        {student.name.charAt(0).toUpperCase()}
+                                    </div>
+
+                                    {student.name}
+
+                                </div>
+                            </td>
+
+                            <td>
+                                <span className="course-badge">
+                                    {student.course}
+                                </span>
+                            </td>
+
+                            <td>
+                                {student.createdAt
+                                    ? new Date(student.createdAt).toLocaleDateString()
+                                    : "—"}
+                            </td>
+
+                            <td>
+
+                                <div className="action-buttons">
+
+                                    <button
+                                        className="edit-button"
+                                        onClick={() => onEdit(student)}
+                                        title="Edit student"
+                                    >
+                                        <Edit size={17} />
+                                    </button>
+
+                                    <button
+                                        className="delete-button"
+                                        onClick={() => onDelete(student.id)}
+                                        title="Delete student"
+                                    >
+                                        <Trash2 size={17} />
+                                    </button>
+
+                                </div>
+
+                            </td>
+
+                        </tr>
+
+                    ))}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    );
+
 }
 
 export default App;
