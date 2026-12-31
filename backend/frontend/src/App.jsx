@@ -1,16 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "./App.css";
 
-const BASE_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
-const API = `${BASE_URL}/api`;
-
-const api = axios.create({
-    timeout: 120000
-});
+const API = `${import.meta.env.VITE_API_URL}/api`;
 
 function App() {
-
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
 
@@ -19,120 +13,70 @@ function App() {
     );
 
     const [students, setStudents] = useState([]);
-
     const [name, setName] = useState("");
     const [course, setCourse] = useState("");
 
     const [loading, setLoading] = useState(false);
 
-    // Custom popup state
-    const [popup, setPopup] = useState({
+    const [notification, setNotification] = useState({
         show: false,
-        type: "success",
-        title: "",
         message: "",
-        confirmAction: null
+        type: "success"
     });
 
-    // Display custom popup
-    const showPopup = (type, title, message, confirmAction = null) => {
-
-        setPopup({
+    // Customized notification
+    const showAlert = (message, type = "success") => {
+        setNotification({
             show: true,
-            type,
-            title,
             message,
-            confirmAction
+            type
         });
 
+        setTimeout(() => {
+            setNotification(prev => ({
+                ...prev,
+                show: false
+            }));
+        }, 3500);
     };
 
-    // Close popup
-    const closePopup = () => {
-
-        setPopup({
-            show: false,
-            type: "success",
-            title: "",
-            message: "",
-            confirmAction: null
-        });
-
-    };
-
-    // Error message handler
-    const getErrorMessage = (error, defaultMessage) => {
-
-        if (error.code === "ECONNABORTED") {
-            return "Server is taking too long to respond. Please try again.";
-        }
-
-        if (!error.response) {
-            return "Unable to connect to the server. Please check your connection.";
-        }
-
-        return error.response.data?.message || defaultMessage;
-
-    };
-
-    // LOGIN
+    // Login
     const handleLogin = async (e) => {
-
         e.preventDefault();
 
         setLoading(true);
 
         try {
-
-            const response = await api.post(
+            const response = await axios.post(
                 `${API}/login`,
-                {
-                    username: username.trim(),
-                    password
-                }
+                { username, password }
             );
 
             const receivedToken = response.data.token;
 
-            if (!receivedToken) {
-                throw new Error("Authentication token not received.");
-            }
-
             localStorage.setItem("token", receivedToken);
-
             setToken(receivedToken);
-            setPassword("");
 
-            showPopup(
-                "success",
-                "Login Successful!",
-                "Welcome to Secure Student Management. You are now logged in successfully."
-            );
+            showAlert("Welcome! Login successful.", "success");
 
             await fetchStudents(receivedToken);
 
         } catch (error) {
-
-            showPopup(
-                "error",
-                "Login Failed!",
-                getErrorMessage(error, "Invalid username or password.")
+            showAlert(
+                error.response?.data?.message || "Login failed!",
+                "error"
             );
-
         } finally {
-
             setLoading(false);
-
         }
-
     };
 
-    // FETCH STUDENTS
+    // Fetch students
     const fetchStudents = async (jwtToken = token) => {
+        setLoading(true);
 
         try {
-
-            const response = await api.get(
+            const response = await axios.get(
                 `${API}/students`,
                 {
                     headers: {
@@ -143,42 +87,32 @@ function App() {
 
             setStudents(response.data.students);
 
-            return true;
-
         } catch (error) {
-
-            showPopup(
-                "error",
-                "Unable to Fetch Students!",
-                getErrorMessage(error, "Something went wrong.")
+            showAlert(
+                error.response?.data?.message ||
+                "Unable to fetch students!",
+                "error"
             );
-
-            if (
-                error.response?.status === 401 ||
-                error.response?.status === 403
-            ) {
-
-                localStorage.removeItem("token");
-
-                setToken("");
-                setStudents([]);
-
-            }
-
-            return false;
-
+        } finally {
+            setLoading(false);
         }
-
     };
 
-    // ADD STUDENT
-    const addStudent = async (e) => {
+    // Automatically fetch students after login
+    useEffect(() => {
+        if (token) {
+            fetchStudents(token);
+        }
+    }, []);
 
+    // Add student
+    const addStudent = async (e) => {
         e.preventDefault();
 
-        try {
+        setLoading(true);
 
-            await api.post(
+        try {
+            await axios.post(
                 `${API}/students`,
                 {
                     name: name.trim(),
@@ -194,312 +128,335 @@ function App() {
             setName("");
             setCourse("");
 
-            showPopup(
-                "success",
-                "Student Added Successfully!",
-                `${name.trim()} has been successfully added to the student list.`
+            showAlert(
+                "Student added successfully!",
+                "success"
             );
 
             await fetchStudents();
 
         } catch (error) {
-
             if (error.response?.status === 409) {
-
-                showPopup(
-                    "error",
-                    "Duplicate Student Detected!",
-                    "A student with the same name and course already exists. Please enter different student details."
+                showAlert(
+                    "Duplicate student! This name and course already exist.",
+                    "error"
                 );
-
             } else {
-
-                showPopup(
-                    "error",
-                    "Unable to Add Student!",
-                    getErrorMessage(error, "Please try again.")
+                showAlert(
+                    error.response?.data?.message ||
+                    "Unable to add student!",
+                    "error"
                 );
-
             }
+        } finally {
+            setLoading(false);
+        }
+    };
 
+    // Delete student
+    const deleteStudent = async (id) => {
+        if (!window.confirm("Are you sure you want to delete this student?")) {
+            return;
         }
 
-    };
-
-    // DELETE STUDENT
-    const deleteStudent = async (id) => {
-
-        const student = students.find(s => s.id === id);
-
-        showPopup(
-            "confirm",
-            "Confirm Deletion",
-            `Are you sure you want to delete ${student?.name || "this student"}?`,
-            async () => {
-
-                closePopup();
-
-                try {
-
-                    await api.delete(
-                        `${API}/students/${id}`,
-                        {
-                            headers: {
-                                Authorization: `Bearer ${token}`
-                            }
-                        }
-                    );
-
-                    await fetchStudents();
-
-                    showPopup(
-                        "success",
-                        "Student Deleted!",
-                        "The student has been successfully removed from the student list."
-                    );
-
-                } catch (error) {
-
-                    showPopup(
-                        "error",
-                        "Deletion Failed!",
-                        getErrorMessage(error, "Unable to delete student.")
-                    );
-
+        try {
+            await axios.delete(
+                `${API}/students/${id}`,
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
                 }
+            );
 
-            }
-        );
+            setStudents(prev =>
+                prev.filter(student => student.id !== id)
+            );
 
+            showAlert(
+                "Student deleted successfully!",
+                "success"
+            );
+
+        } catch (error) {
+            showAlert(
+                error.response?.data?.message ||
+                "Delete failed!",
+                "error"
+            );
+        }
     };
 
-    // LOGOUT
+    // Logout
     const logout = () => {
-
         localStorage.removeItem("token");
 
         setToken("");
         setStudents([]);
-        setUsername("");
-        setPassword("");
 
-        showPopup(
-            "success",
-            "Logged Out Successfully!",
-            "You have been safely logged out of Secure Student Management."
-        );
-
-    };
-
-    // POPUP ICON
-    const getPopupIcon = () => {
-
-        if (popup.type === "success") return "✓";
-
-        if (popup.type === "error") return "✕";
-
-        if (popup.type === "confirm") return "?";
-
-        return "i";
-
+        showAlert("Logged out successfully!", "success");
     };
 
     return (
+        <div className="app-wrapper">
 
-        <div className="container">
+            {/* Notification */}
+            {notification.show && (
+                <div className={`toast ${notification.type}`}>
+                    <span className="toast-icon">
+                        {notification.type === "success" ? "✓" : "!"}
+                    </span>
 
-            <h1>Secure Student Management</h1>
+                    <span>{notification.message}</span>
 
-            {!token ? (
-
-                <form onSubmit={handleLogin} className="login">
-
-                    <h2>User Login</h2>
-
-                    <input
-                        type="text"
-                        placeholder="Username"
-                        value={username}
-                        onChange={e => setUsername(e.target.value)}
-                        required
-                    />
-
-                    <input
-                        type="password"
-                        placeholder="Password"
-                        value={password}
-                        onChange={e => setPassword(e.target.value)}
-                        required
-                    />
-
-                    <button type="submit" disabled={loading}>
-
-                        {loading ? "Connecting..." : "Login"}
-
+                    <button
+                        className="toast-close"
+                        onClick={() =>
+                            setNotification(prev => ({
+                                ...prev,
+                                show: false
+                            }))
+                        }
+                    >
+                        ×
                     </button>
-
-                </form>
-
-            ) : (
-
-                <div>
-
-                    <h2>Student Dashboard</h2>
-
-                    <p>JWT Authentication Successful!</p>
-
-                    <button onClick={logout}>
-                        Logout
-                    </button>
-
-                    <button onClick={() => fetchStudents()}>
-                        Get Students
-                    </button>
-
-                    <form onSubmit={addStudent} className="add-form">
-
-                        <h3>Add New Student</h3>
-
-                        <input
-                            type="text"
-                            placeholder="Student Name"
-                            value={name}
-                            onChange={e => setName(e.target.value)}
-                            required
-                        />
-
-                        <input
-                            type="text"
-                            placeholder="Course"
-                            value={course}
-                            onChange={e => setCourse(e.target.value)}
-                            required
-                        />
-
-                        <button type="submit">
-                            Add Student
-                        </button>
-
-                    </form>
-
-                    <h3>Student List</h3>
-
-                    <table>
-
-                        <thead>
-
-                            <tr>
-                                <th>ID</th>
-                                <th>Name</th>
-                                <th>Course</th>
-                                <th>Action</th>
-                            </tr>
-
-                        </thead>
-
-                        <tbody>
-
-                            {students.map(student => (
-
-                                <tr key={student.id}>
-
-                                    <td>{student.id}</td>
-
-                                    <td>{student.name}</td>
-
-                                    <td>{student.course}</td>
-
-                                    <td>
-
-                                        <button
-                                            className="delete-btn"
-                                            onClick={() =>
-                                                deleteStudent(student.id)
-                                            }
-                                        >
-                                            Delete
-                                        </button>
-
-                                    </td>
-
-                                </tr>
-
-                            ))}
-
-                        </tbody>
-
-                    </table>
-
                 </div>
-
             )}
 
-            {/* CUSTOM POPUP */}
+            <div className="container">
 
-            {popup.show && (
+                <header className="header">
+                    <div>
+                        <h1>🎓 Secure Student Management</h1>
+                        <p>Smart. Simple. Secure Student Administration.</p>
+                    </div>
 
-                <div className="popup-overlay">
+                    <span className="security-badge">
+                        🔒 JWT Protected
+                    </span>
+                </header>
 
-                    <div className={`popup-box ${popup.type}`}>
+                {!token ? (
 
-                        <button
-                            className="popup-close"
-                            onClick={closePopup}
-                        >
-                            ×
-                        </button>
+                    <section className="login-card">
 
-                        <div className="popup-icon">
+                        <h2>Welcome Back!</h2>
 
-                            {getPopupIcon()}
+                        <p className="subtitle">
+                            Login to access your student dashboard.
+                        </p>
+
+                        <form onSubmit={handleLogin}>
+
+                            <label>Username</label>
+
+                            <input
+                                type="text"
+                                placeholder="Enter username"
+                                value={username}
+                                onChange={e => setUsername(e.target.value)}
+                                required
+                            />
+
+                            <label>Password</label>
+
+                            <input
+                                type="password"
+                                placeholder="Enter password"
+                                value={password}
+                                onChange={e => setPassword(e.target.value)}
+                                required
+                            />
+
+                            <button
+                                type="submit"
+                                className="primary-btn"
+                                disabled={loading}
+                            >
+                                {loading ? "Logging in..." : "Login →"}
+                            </button>
+
+                        </form>
+
+                    </section>
+
+                ) : (
+
+                    <main className="dashboard">
+
+                        <div className="dashboard-heading">
+                            <div>
+                                <h2>Student Dashboard</h2>
+                                <p>Manage your students efficiently.</p>
+                            </div>
+
+                            <button
+                                className="logout-btn"
+                                onClick={logout}
+                            >
+                                Logout ↗
+                            </button>
+                        </div>
+
+                        <div className="stats-container">
+
+                            <div className="stat-card">
+                                <span>👨‍🎓</span>
+                                <h3>{students.length}</h3>
+                                <p>Total Students</p>
+                            </div>
+
+                            <div className="stat-card">
+                                <span>🔐</span>
+                                <h3>Active</h3>
+                                <p>Authentication Status</p>
+                            </div>
+
+                            <div className="stat-card">
+                                <span>📚</span>
+                                <h3>{new Set(students.map(s => s.course)).size}</h3>
+                                <p>Available Courses</p>
+                            </div>
 
                         </div>
 
-                        <h2>{popup.title}</h2>
+                        <section className="form-card">
 
-                        <p>{popup.message}</p>
+                            <h3>➕ Add New Student</h3>
 
-                        {popup.type === "confirm" ? (
+                            <form onSubmit={addStudent}>
 
-                            <div className="popup-actions">
+                                <input
+                                    type="text"
+                                    placeholder="Enter student name"
+                                    value={name}
+                                    onChange={e => setName(e.target.value)}
+                                    required
+                                />
+
+                                <input
+                                    type="text"
+                                    placeholder="Enter course name"
+                                    value={course}
+                                    onChange={e => setCourse(e.target.value)}
+                                    required
+                                />
 
                                 <button
-                                    className="cancel-btn"
-                                    onClick={closePopup}
+                                    type="submit"
+                                    className="primary-btn"
+                                    disabled={loading}
                                 >
-                                    Cancel
+                                    {loading ? "Processing..." : "Add Student"}
                                 </button>
+
+                            </form>
+
+                        </section>
+
+                        <section className="table-card">
+
+                            <div className="table-heading">
+                                <h3>📋 Student Records</h3>
 
                                 <button
-                                    className="confirm-btn"
-                                    onClick={popup.confirmAction}
+                                    className="refresh-btn"
+                                    onClick={() => fetchStudents()}
+                                    disabled={loading}
                                 >
-                                    Yes, Delete
+                                    ↻ Refresh
                                 </button>
-
                             </div>
 
-                        ) : (
+                            {loading ? (
 
-                            <button
-                                className="popup-ok"
-                                onClick={closePopup}
-                            >
-                                OK
-                            </button>
+                                <div className="loader-container">
+                                    <div className="loader"></div>
+                                    <p>Loading student records...</p>
+                                </div>
 
-                        )}
+                            ) : (
 
-                    </div>
+                                <div className="table-responsive">
 
-                </div>
+                                    <table>
 
-            )}
+                                        <thead>
+                                            <tr>
+                                                <th>ID</th>
+                                                <th>Student Name</th>
+                                                <th>Course</th>
+                                                <th>Status</th>
+                                                <th>Action</th>
+                                            </tr>
+                                        </thead>
 
+                                        <tbody>
+
+                                            {students.length > 0 ? (
+
+                                                students.map(student => (
+
+                                                    <tr key={student.id}>
+
+                                                        <td>{student.id}</td>
+
+                                                        <td>{student.name}</td>
+
+                                                        <td>{student.course}</td>
+
+                                                        <td>
+                                                            <span className="active-status">
+                                                                Active
+                                                            </span>
+                                                        </td>
+
+                                                        <td>
+                                                            <button
+                                                                className="delete-btn"
+                                                                onClick={() =>
+                                                                    deleteStudent(student.id)
+                                                                }
+                                                            >
+                                                                Delete
+                                                            </button>
+                                                        </td>
+
+                                                    </tr>
+
+                                                ))
+
+                                            ) : (
+
+                                                <tr>
+                                                    <td colSpan="5" className="empty-message">
+                                                        No students found.
+                                                    </td>
+                                                </tr>
+
+                                            )}
+
+                                        </tbody>
+
+                                    </table>
+
+                                </div>
+
+                            )}
+
+                        </section>
+
+                        <footer>
+                            <p>© 2026 Secure Student Management System | All Rights Reserved</p>
+                        </footer>
+
+                    </main>
+
+                )}
+
+            </div>
         </div>
-
     );
-
 }
 
 export default App;
