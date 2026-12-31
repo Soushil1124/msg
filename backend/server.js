@@ -108,30 +108,43 @@ app.get("/api/students", verifyToken, (req, res) => {
         students: students
     });
 });
- 
 // POST /api/students - protected endpoint
 app.post("/api/students", verifyToken, (req, res) => {
     const { name, course } = req.body;
- 
+
     if (!name || !course) {
         return res.status(400).json({
             message: "Name and course are required"
         });
     }
- 
+
+    // Check for duplicate student
+    const duplicate = students.some(
+        student =>
+            student.name.trim().toLowerCase() === name.trim().toLowerCase() &&
+            student.course.trim().toLowerCase() === course.trim().toLowerCase()
+    );
+
+    if (duplicate) {
+        return res.status(409).json({
+            message: "Student with the same name and course already exists!"
+        });
+    }
+
     const newStudent = {
         id: Date.now(),
         name,
         course
     };
- 
+
     students.push(newStudent);
- 
+
     res.status(201).json({
         message: "Student added successfully",
         student: newStudent
     });
 });
+```
  
 // DELETE /api/students/:id - protected endpoint
 app.delete("/api/students/:id", verifyToken, (req, res) => {
