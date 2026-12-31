@@ -158,3 +158,14 @@ initializeUser().then(() => {
         console.log(`Server running on port ${PORT}`);
     });
 });
+const duplicate = students.some(
+    student =>
+        student.name.trim().toLowerCase() === name.trim().toLowerCase() &&
+        student.course.trim().toLowerCase() === course.trim().toLowerCase()
+);
+
+if (duplicate) {
+    return res.status(409).json({
+        message: "Student with the same name and course already exists!"
+    });
+}
