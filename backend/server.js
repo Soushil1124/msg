@@ -144,7 +144,6 @@ app.post("/api/students", verifyToken, (req, res) => {
         student: newStudent
     });
 });
-```
  
 // DELETE /api/students/:id - protected endpoint
 app.delete("/api/students/:id", verifyToken, (req, res) => {
@@ -171,14 +170,3 @@ initializeUser().then(() => {
         console.log(`Server running on port ${PORT}`);
     });
 });
-const duplicate = students.some(
-    student =>
-        student.name.trim().toLowerCase() === name.trim().toLowerCase() &&
-        student.course.trim().toLowerCase() === course.trim().toLowerCase()
-);
-
-if (duplicate) {
-    return res.status(409).json({
-        message: "Student with the same name and course already exists!"
-    });
-}
